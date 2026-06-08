@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>I Love You BEB</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; background: #141212; overflow: hidden; }
+canvas { display: block; position: absolute; top: 0; left: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+const CX = () => W / 2;
+const CY = () => H / 2;
+
+// ============================================================
+// MATRIX RAIN
+// ============================================================
+const RFS = 13;
+let cols, drops, spds;
+function initRain() {
+  cols = Math.floor(W / RFS);
+  drops = Array.from({length: cols}, () => Math.random() * -200);
+  spds  = Array.from({length: cols}, () => 0.35 + Math.random() * 0.9);
+}
+initRain();
+const RAIN_CHARS = 'ILOVEYOUSAYANGiloveyousayang♥<>{}LOVE';
+function drawMatrix(frame) {
+  const op = frame < 90 ? 0.03 : 0.055;
+  ctx.fillStyle = `rgba(0,0,0,${op})`;
+  ctx.fillRect(0, 0, W, H);
+  ctx.font = `bold ${RFS}px monospace`;
+  for (let i = 0; i < cols; i++) {
+    const ch = RAIN_CHARS[Math.floor(Math.random() * RAIN_CHARS.length)];
+    const b = Math.random();
+    ctx.fillStyle = b>0.90?'#ff80b3': b>0.68?'#ff1493': b>0.42?'#cc0055':'#880033';
+    if (Math.random()>0.97) ctx.fillStyle='#ffccdd';
+    ctx.fillText(ch, i*RFS, drops[i]*RFS);
+    drops[i] += spds[i];
+    if (drops[i]*RFS > H+20 && Math.random()>0.97) drops[i] = Math.random()*-120;
+  }
+}
+
+// ============================================================
+// SAMPLE TEXT → DOTS
+// ============================================================
+function sampleTextDots(text, cx, cy, targetH) {
+  const off = document.createElement('canvas');
+  const fontSize = Math.round(targetH * 0.82);
+  off.width  = Math.ceil(text.length * fontSize * 0.85) + 100;
+  off.height = Math.ceil(fontSize * 1.7);
+  const oc = off.getContext('2d');
+  oc.clearRect(0, 0, off.width, off.height);
+  oc.font = `900 ${fontSize}px 'Arial Black', 'Arial Bold', Arial, sans-serif`;
+  oc.fillStyle = '#fff';
+  oc.textAlign = 'center';
+  oc.textBaseline = 'middle';
+  oc.fillText(text, off.width/2, off.height/2);
+  const data = oc.getImageData(0, 0, off.width, off.height).data;
+  const DOT_SPACING = Math.max(4, Math.round(fontSize / 20));
+  const pts = [];
+  for (let py = 0; py < off.height; py += DOT_SPACING) {
+    for (let px = 0; px < off.width; px += DOT_SPACING) {
+      const idx = (py * off.width + px) * 4;
+      if (data[idx+3] > 120) {
+        pts.push({ tx: cx + px - off.width/2, ty: cy + py - off.height/2 });
+      }
+    }
+  }
+  return pts;
+}
+
+// ============================================================
+// PARTICLE — clean white LED dot
+// ============================================================
+class Dot {
+  constructor(tx, ty, r) {
+    this.x=tx; this.y=ty;
+    this.tx=tx; this.ty=ty; this.r=r;
+    this.alpha=0;
+    this.phase=Math.random()*Math.PI*2;
+    const roll = Math.random();
+    if (roll > 0.85) {
+      this.colorCore='#ffffff'; this.colorGlow='rgba(220,235,255,0.30)'; this.colorOuter='rgba(200,220,255,0.07)';
+    } else if (roll > 0.55) {
+      this.colorCore='#e8f0ff'; this.colorGlow='rgba(200,220,255,0.25)'; this.colorOuter='rgba(180,210,255,0.06)';
+    } else {
+      this.colorCore='#f0eeff'; this.colorGlow='rgba(210,210,255,0.22)'; this.colorOuter='rgba(190,200,255,0.05)';
+    }
+  }
+  gather(){ this.phase+=0.06; this.alpha=Math.min(1,this.alpha+0.12); }
+  fadeOut(){ this.phase+=0.06; this.alpha=Math.max(0,this.alpha-0.10); }
+  draw(){
+    if(this.alpha<=0||this.r<=0) return;
+    const pulse = 0.88 + 0.12*Math.sin(this.phase);
+    const a = this.alpha * pulse;
+    ctx.save();
+    ctx.globalAlpha = a * 0.28;
+    ctx.beginPath(); ctx.arc(this.x, this.y, this.r*2.0, 0, Math.PI*2);
+    ctx.fillStyle = this.colorOuter; ctx.fill();
+    ctx.globalAlpha = a * 0.50;
+    ctx.beginPath(); ctx.arc(this.x, this.y, this.r*1.35, 0, Math.PI*2);
+    ctx.fillStyle = this.colorGlow; ctx.fill();
+    ctx.globalAlpha = a;
+    ctx.beginPath(); ctx.arc(this.x, this.y, this.r, 0, Math.PI*2);
+    ctx.fillStyle = this.colorCore; ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ============================================================
+// HEART OUTLINE PARTICLE — RINGAN, 1 layer saja + glow tipis
+// ============================================================
+// Helper heart path
+function heartPath(s){
+  ctx.moveTo(0, s*0.35);
+  ctx.bezierCurveTo( s,-s*0.2,  s*1.2,-s*1.0,  0,-s*0.9);
+  ctx.bezierCurveTo(-s*1.2,-s*1.0, -s,-s*0.2,  0, s*0.35);
+}
+
+class OutlineHeart {
+  constructor(t, ox, oy){
+    this.t = t;
+    this.ox = ox; this.oy = oy;
+    this.r = Math.random()*6 + 5.5;        // diperbesar: 3.5–7
+    this.hue = 310 + Math.random()*45;
+    this.light = 65 + Math.random()*20;
+    this.alpha = 0;
+    this.phase = Math.random()*Math.PI*2;
+    this.driftSpeed = (Math.random()<0.3?1:-1) * (0.001 + Math.random()*0.002);
+    this.gathered = false;
+    this.floatPhase = Math.random()*Math.PI*2;
+
+    const sc = this.getScale();
+    const p = this.heartXY(t, sc);
+    this.tx = p.x; this.ty = p.y;
+    this.x = Math.random()*W; this.y = Math.random()*H;
+  }
+  getScale(){ return Math.min(W,H)*0.30; }
+  heartXY(t, sc){
+    return {
+      x: this.ox + sc*16*Math.pow(Math.sin(t),3)/16,
+      y: this.oy - sc*(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))/16
+    };
+  }
+  update(spd){
+    this.phase     += 0.05;
+    this.floatPhase += 0.020;
+    if(!this.gathered){
+      this.x += (this.tx-this.x)*spd;
+      this.y += (this.ty-this.y)*spd;
+      this.alpha = Math.min(1, this.alpha+0.03);
+      if(Math.abs(this.tx-this.x)<1 && Math.abs(this.ty-this.y)<1) this.gathered=true;
+    } else {
+      this.t += this.driftSpeed;
+      if(this.t>Math.PI*2) this.t-=Math.PI*2;
+      if(this.t<0) this.t+=Math.PI*2;
+      const p = this.heartXY(this.t, this.getScale());
+      this.tx=p.x; this.ty=p.y;
+      this.x += (this.tx-this.x)*0.14;
+      this.y += (this.ty-this.y)*0.14;
+      this.x += Math.sin(this.floatPhase)*0.18;
+      this.y += Math.cos(this.floatPhase*0.8)*0.18;
+    }
+  }
+  draw(){
+    if(this.alpha<=0) return;
+    const a = this.alpha;
+    const s = this.r;
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    // Hanya 1 layer: hati kecil dengan glow ringan
+    ctx.globalAlpha = a * 0.20;
+    ctx.shadowColor = `hsl(${this.hue},95%,70%)`;
+    ctx.shadowBlur = s * 1;
+    ctx.beginPath(); heartPath(s);
+    ctx.fillStyle = `hsl(${this.hue},95%,${this.light}%)`; ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ============================================================
+// BOKEH — hati kecil melayang, diperbanyak & ukuran lebih ramping
+// ============================================================
+let bokeh=[];
+function initBokeh(){
+  bokeh = Array.from({length:30},()=>({
+    x:     Math.random()*W,
+    y:     H + Math.random()*H,
+    s:     Math.random()*10+5,             // besar: 8–22
+    vy:    -(Math.random()*0.5+0.15),
+    vx:    (Math.random()-0.5)*0.45,
+    alpha: Math.random()*0.30+0.10,        // lebih opak
+    phase: Math.random()*Math.PI*2,
+    hue:   310 + Math.random()*530,
+    rot:   (Math.random()-0.5)*0.5,
+    scalePhase: Math.random()*Math.PI*2,   // untuk efek scale naik-turun
+  }));
+}
+initBokeh();
+
+function drawBokeh(){
+  for(const b of bokeh){
+    b.phase      += 0.022;
+    b.scalePhase += 0.030;
+    b.x += b.vx + Math.sin(b.phase)*0.5;
+    b.y += b.vy;
+    if(b.y < -30){ b.y = H+30; b.x = Math.random()*W; }
+
+    // Scale berdenyut halus
+    const sc = b.s * (0.88 + 0.12*Math.sin(b.scalePhase));
+    const a  = b.alpha * (0.6 + 0.4*Math.sin(b.phase));
+
+    ctx.save();
+    ctx.globalAlpha = a * 0.25;
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.rot + Math.sin(b.phase)*0.10);
+    // Outer glow layer
+    ctx.shadowColor = `hsl(${b.hue},100%,70%)`;
+    ctx.shadowBlur  = sc * 4;
+    ctx.beginPath(); heartPath(sc*1.4);
+    ctx.fillStyle = `hsl(${b.hue},95%,70%)`; ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.rot + Math.sin(b.phase)*0.10);
+    ctx.shadowColor = `hsl(${b.hue},100%,75%)`;
+    ctx.shadowBlur  = sc * 2.5;
+    ctx.beginPath(); heartPath(sc);
+    ctx.fillStyle = `hsl(${b.hue},95%,68%)`; ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ============================================================
+// PHASES
+// ============================================================
+const PHASES = [
+  {dur:120, word:null,   numSize:false},
+  {dur:115, word:'3',    numSize:true},
+  {dur:115, word:'2',    numSize:true},
+  {dur:115, word:'1',    numSize:true},
+  {dur:126, word:'You',  numSize:false},
+  {dur:126, word:'Are',  numSize:false},
+  {dur:126, word:'My',   numSize:false},
+  {dur:150, word:'Love', numSize:false},
+  {dur:9999,word:null,   numSize:false},
+];
+const END_PHASE = 8;
+
+let phase=0, phaseF=0, frame=0;
+let dots=[], outlineHearts=[];
+let textAlpha=0;
+
+function getDotR(){ return Math.max(3.5, Math.min(5.5, W*0.007)); }
+
+function buildDots(word, isNum){
+  const targetH = isNum ? Math.min(H*0.55,W*0.44,320) : Math.min(H*0.42,W*0.32,240);
+  const pts = sampleTextDots(word, CX(), CY(), targetH);
+  const r = getDotR();
+  return pts.map(p => new Dot(p.tx, p.ty, r));
+}
+
+function buildOutlineHearts(){
+  const N = 350;   // dikurangi dari 520 → lebih ringan tapi tetap terlihat outline
+  const arr = [];
+  const ox = CX(), oy = CY() - H*0.02;
+  for(let i=0; i<N; i++){
+    arr.push(new OutlineHeart((i/N)*Math.PI*2, ox, oy));
+  }
+  return arr;
+}
+
+dots = [];
+
+// ============================================================
+// TEXT "I Love ♥ You beb"
+// ============================================================
+function drawHeartText(){
+  textAlpha = Math.min(1, textAlpha+0.010);
+  if(textAlpha<=0) return;
+  ctx.save();
+  const pulse = 1 + 0.022*Math.sin(frame*0.07);
+  ctx.translate(CX(), CY()+8);
+  ctx.scale(pulse, pulse);
+  ctx.textBaseline='middle';
+  ctx.globalAlpha=textAlpha;
+
+  const fs = Math.max(16, Math.min(24, W*0.030));
+  ctx.font=`bold ${fs}px 'Comic Sans MS', cursive`;
+  const w1 = ctx.measureText('I Love ').width;
+  const w3 = ctx.measureText(' You Beb').width;
+  ctx.font=`bold ${fs+6}px serif`;
+  const w2 = ctx.measureText('\u2665').width;
+  const total = w1+w2+w3;
+  let ox = -total/2;
+
+  ctx.font=`bold ${fs}px 'Comic Sans MS', cursive`;
+  ctx.fillStyle='#ffb3d1'; ctx.shadowColor='#ff1493'; ctx.shadowBlur=14;
+  ctx.textAlign='left';
+  ctx.fillText('I Love ', ox, 0); ox+=w1;
+
+  ctx.font=`bold ${fs+6}px serif`;
+  ctx.fillStyle='#ff2020'; ctx.shadowColor='#ff0000'; ctx.shadowBlur=18;
+  ctx.fillText('\u2665', ox, 0); ox+=w2;
+
+  ctx.font=`bold ${fs}px 'Comic Sans MS', cursive`;
+  ctx.fillStyle='#ffb3d1'; ctx.shadowColor='#ff1493'; ctx.shadowBlur=14;
+  ctx.fillText(' You Beb', ox, 0);
+  ctx.restore();
+}
+
+// ============================================================
+// LOOP
+// ============================================================
+function loop(){
+  requestAnimationFrame(loop);
+  frame++; phaseF++;
+
+  drawMatrix(frame);
+  drawBokeh();
+
+  const cur = PHASES[phase];
+
+  if(cur && cur.word){
+    const prog = phaseF / cur.dur;
+    const fading = prog > 0.75;
+    dots.forEach(d=>{ fading ? d.fadeOut() : d.gather(); d.draw(); });
+    if(fading && dots.length>0 && dots[0].alpha<=0){
+      dots=[];
+      phase++; phaseF=0;
+      const ph = PHASES[phase];
+      if(ph && ph.word) dots = buildDots(ph.word, ph.numSize);
+      if(phase===END_PHASE) outlineHearts = buildOutlineHearts();
+    }
+  } else if(cur && !cur.word && phase < END_PHASE){
+    if(phaseF >= cur.dur){
+      phase++; phaseF=0;
+      const ph = PHASES[phase];
+      if(ph && ph.word) dots = buildDots(ph.word, ph.numSize);
+    }
+  }
+
+  if(phase >= END_PHASE){
+    const spd = 0.06 + Math.min(phaseF/90,1)*0.05;  // lebih cepat terbentuk
+    outlineHearts.forEach(h=>{ h.update(spd); h.draw(); });
+    drawHeartText();
+  }
+}
+
+window.addEventListener('resize',()=>{
+  W=canvas.width=window.innerWidth;
+  H=canvas.height=window.innerHeight;
+  initRain(); initBokeh();
+});
+
+loop();
+</script>
+</body>
+</html>
